@@ -29,6 +29,15 @@ export default class GameScene extends Phaser.Scene {
   private lastGrounded = false;
   private jumpCount = 0;
   private readonly maxJumps = 2;
+  private platforms!: Phaser.Physics.Arcade.StaticGroup;
+  private goal!: Phaser.Physics.Arcade.Sprite;
+  private goalMarker!: Phaser.GameObjects.Rectangle;
+  private level = 1;
+  private readonly segmentWidth = 3600;
+  private nextSegment = 3600;
+  private levelLabel!: Phaser.GameObjects.Text;
+  private deathLabel!: Phaser.GameObjects.Text;
+  private isDead = false;
 
   constructor() {
     super("GameScene");
@@ -63,10 +72,11 @@ export default class GameScene extends Phaser.Scene {
     this.anims.create({ key: "hero-walk", frames: this.anims.generateFrameNumbers("hero-walk", { start: 0, end: 7 }), frameRate: 10, repeat: -1 });
     this.anims.create({ key: "hero-attack", frames: this.anims.generateFrameNumbers("hero-attack1", { start: 0, end: 7 }), frameRate: 12, repeat: 0 });
     this.anims.create({ key: "hero-defend", frames: this.anims.generateFrameNumbers("hero-defend", { start: 0, end: 7 }), frameRate: 10, repeat: 0 });
+    this.anims.create({ key: "hero-death", frames: this.anims.generateFrameNumbers("hero-death", { start: 0, end: 6 }), frameRate: 7, repeat: 0 });
   }
 
   private createBackground() {
-    const { width, height } = this.scale;
+    const { height } = this.scale;
 
     // A background that fills the complete level.
     const bg = this.add.graphics();
@@ -103,17 +113,13 @@ export default class GameScene extends Phaser.Scene {
     neon.setScrollFactor(0.45);
     neon.setDepth(-4);
 
-    // Keep dimensions available to the level builder.
-    void width;
   }
 
   private createLevel() {
-    const worldWidth = 3600;
     const worldHeight = 700;
 
-    this.physics.world.setBounds(0, 0, worldWidth, worldHeight);
-
-    const platforms = this.physics.add.staticGroup();
+    this.physics.world.setBounds(0, 0, this.segmentWidth, worldHeight);
+    this.platforms = this.physics.add.staticGroup();
 
     const addPlatform = (
       x: number,
@@ -137,51 +143,87 @@ export default class GameScene extends Phaser.Scene {
         0x06f5e9,
       ).setDepth(1);
 
-      platforms.add(platform);
+      this.platforms.add(platform);
       return platform;
     };
 
-    // Ground sections with gaps.
-    addPlatform(300, 560, 600, 36);
-    addPlatform(1030, 560, 500, 36);
-    addPlatform(1730, 560, 600, 36);
-    addPlatform(2550, 560, 700, 36);
-    addPlatform(3400, 560, 400, 36);
+    this.physics.add.collider(this.player, this.platforms);
+    this.addLevelSegment(0, addPlatform);
+  }
 
-    // Raised rooftops.
-    addPlatform(720, 400, 160, 22);
-    addPlatform(960, 345, 140, 22);
-    addPlatform(1280, 390, 180, 22);
-    addPlatform(1540, 335, 150, 22);
-    addPlatform(1950, 405, 180, 22);
-    addPlatform(2240, 350, 160, 22);
-    addPlatform(2470, 400, 160, 22);
-    addPlatform(2790, 335, 200, 22);
-    addPlatform(3110, 390, 180, 22);
-    addPlatform(3370, 320, 180, 22);
+  private addLevelSegment(start: number, addPlatform: (x: number, y: number, width: number, height?: number) => Phaser.GameObjects.Rectangle) {
+    // Difficulty rises through narrower safe ground, wider gaps, and more demanding rooftops.
+    const difficulty = Math.min(this.level - 1, 12);
+    const gap = 90 + difficulty * 8;
+    const groundWidth = Math.max(300, 600 - difficulty * 18);
+    const groundY = 560;
+    let x = start + 300;
+    const end = start + this.segmentWidth;
 
-    this.physics.add.collider(this.player, platforms);
+    while (x < end - 200) {
+      const width = Math.min(groundWidth, end - x - 100);
+      addPlatform(x + width / 2 - 300, groundY, width, 36);
+      x += width + gap;
+    }
+    addPlatform(end - 200, groundY, 400, 36);
 
-    // A glowing goal marker at the far end.
-    const goal = this.add.rectangle(
-      3510,
-      555,
-      24,
-      90,
-      0xf472ff,
-      0.85,
-    );
-    goal.setDepth(-1);
-    this.tweens.add({
-      targets: goal,
-      alpha: 0.3,
-      duration: 650,
-      yoyo: true,
-      repeat: -1,
+    const roofCount = 7 + Math.min(difficulty, 6);
+    const spacing = (this.segmentWidth - 700) / roofCount;
+    for (let i = 0; i < roofCount; i++) {
+      const roofX = start + 620 + i * spacing;
+      const width = Math.max(95, 170 - difficulty * 5 + (i % 2) * 18);
+      const height = 400 - ((i * 67 + difficulty * 23) % 105);
+      addPlatform(roofX, height, width, 22);
+    }
+
+    const goal = this.physics.add.sprite(end - 90, 555, "hero-idle").setVisible(false);
+    goal.body.setAllowGravity(false);
+    goal.body.setSize(80, 140);
+    this.physics.add.overlap(this.player, goal, () => this.advanceLevel());
+    this.goalMarker = this.add.rectangle(end - 90, 555, 24, 90, 0xf472ff, 0.85).setDepth(-1);
+    this.tweens.add({ targets: this.goalMarker, alpha: 0.3, duration: 650, yoyo: true, repeat: -1 });
+    this.goal = goal;
+    this.nextSegment = end;
+  }
+
+  private advanceLevel() {
+    if (!this.goal?.active || this.player.x < this.nextSegment - 180) return;
+    this.goal.destroy();
+    this.goalMarker.destroy();
+    this.level++;
+    const start = this.nextSegment;
+    this.addLevelSegment(start, (x, y, width, height = 24) => {
+      const platform = this.add.rectangle(x, y, width, height, 0x17253e);
+      this.add.rectangle(x, y - height / 2, width, 4, 0x06f5e9).setDepth(1);
+      this.platforms.add(platform);
+      return platform;
     });
+    this.physics.world.setBounds(0, 0, start + this.segmentWidth, 700);
+    this.cameras.main.setBounds(0, 0, start + this.segmentWidth, 900);
+    this.levelLabel.setText(`ROOFTOP RUN  //  SECTOR ${String(this.level).padStart(2, "0")}`);
+    this.drawSegmentBackdrop(start);
+    this.cameras.main.flash(180, 124, 58, 237);
+  }
 
-    // Store level limits for the HUD and restart logic.
-    this.registry.set("worldWidth", worldWidth);
+  private drawSegmentBackdrop(start: number) {
+    const height = this.scale.height;
+    const skyline = this.add.graphics().setScrollFactor(0.35).setDepth(-5);
+    skyline.fillStyle(0x111633, 1);
+    for (let x = start; x < start + this.segmentWidth; x += 90) {
+      const buildingHeight = 100 + ((x * 17) % 180);
+      skyline.fillRect(x, height - buildingHeight, 65, buildingHeight);
+      skyline.fillStyle(0x06f5e9, 0.55);
+      for (let y = height - buildingHeight + 15; y < height - 20; y += 24) {
+        skyline.fillRect(x + 12, y, 5, 8);
+        skyline.fillRect(x + 30, y, 5, 8);
+      }
+      skyline.fillStyle(0x111633, 1);
+    }
+    const neon = this.add.graphics().setScrollFactor(0.45).setDepth(-4);
+    neon.lineStyle(2, 0x7c3aed, 0.6);
+    for (let x = start; x < start + this.segmentWidth; x += 240) {
+      neon.lineBetween(x, height - 110, x + 120, height - 110);
+    }
   }
 
   private createPlayer() {
@@ -204,14 +246,14 @@ export default class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(20);
 
-    this.add.text(18, 16, "CYBER NINJA", {
+    this.add.text(18, 16, "VAG HADDI VAG", {
       fontFamily: "monospace",
       fontSize: "18px",
       color: "#06f5e9",
       fontStyle: "bold",
     }).setScrollFactor(0).setDepth(21);
 
-    this.add.text(18, 43, "ROOFTOP RUN  //  SECTOR 01", {
+    this.levelLabel = this.add.text(18, 43, "ROOFTOP RUN  //  SECTOR 01", {
       fontFamily: "monospace",
       fontSize: "10px",
       color: "#c4b5fd",
@@ -230,20 +272,24 @@ export default class GameScene extends Phaser.Scene {
       20,
     );
 
+    this.deathLabel = this.add.text(this.scale.width / 2, this.scale.height / 2, "YOU FUCKED  //  PRESS R TO RESTART", {
+      fontFamily: "monospace",
+      fontSize: "18px",
+      color: "#ffffff",
+      backgroundColor: "#111633",
+      padding: { x: 14, y: 10 },
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30).setVisible(false);
+
     this.scale.on("resize", (size: Phaser.Structs.Size) => {
       this.statusText.setPosition(size.width - 180, 20);
+      this.deathLabel.setPosition(size.width / 2, size.height / 2);
     });
   }
 
   private setupCamera() {
-    this.cameras.main.setBounds(
-      0,
-      0,
-      3600,
-      this.scale.height,
-    );
+    this.cameras.main.setBounds(0, 0, this.segmentWidth, 900);
     this.cameras.main.startFollow(this.player, true, 0.08, 0.08);
-    this.cameras.main.setDeadzone(100, 40);
+    this.cameras.main.setDeadzone(100, 110);
   }
 
   private setupInput() {
@@ -270,7 +316,7 @@ export default class GameScene extends Phaser.Scene {
       }
 
       if (event.code === "KeyR") {
-        this.restartPlayer();
+        if (this.isDead) this.restartPlayer();
       }
     });
   }
@@ -284,10 +330,19 @@ export default class GameScene extends Phaser.Scene {
   }
 
   update() {
-    if (!this.player?.active) return;
+    if (!this.player?.active || this.isDead) return;
 
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     const onGround = body.blocked.down || body.touching.down;
+    const fallLimit = Math.max(200, this.scale.height + 100);
+
+    // Handle death before choosing the normal movement texture/animation. Once
+    // dead, keep the sprite on the death animation until it finishes.
+    if (this.player.y > fallLimit) {
+    console.log('the hero is dead')
+      this.killPlayer();
+      return;
+    }
 
     if (onGround && !this.lastGrounded) {
       this.jumpCount = 0;
@@ -348,12 +403,8 @@ export default class GameScene extends Phaser.Scene {
     this.player.setFlipX(this.facing === "left");
 
     const distance = Math.max(0, Math.floor(this.player.x - 100));
-    this.statusText.setText(`${distance} M`);
-
-    // Fall recovery.
-    if (this.player.y > 780) {
-      this.restartPlayer();
-    }
+    this.statusText.setText(`${distance} M  //  LV ${this.level}`);
+    this.advanceLevel();
 
     // Clear held jump after the input is released.
     if (!this.touch.jump) {
@@ -361,8 +412,36 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  private killPlayer() {
+    if (this.isDead) return;
+    console.log('dead called')
+    this.isDead = true;
+    this.player.setAcceleration(0, 0);
+    this.player.setVelocity(0, 0);
+    // Keep the display object alive and visible during the death animation.
+    // The scene update is already gated by isDead, so physics can be stopped
+    // without disabling the sprite itself.
+    this.player.body?.stop();
+    this.player.body?.setEnable(false);
+    this.player.play("hero-death");
+    this.player.once(Phaser.Animations.Events.ANIMATION_COMPLETE, (animation) => {
+      if (animation.key === "hero-death") {
+        this.player.setTexture("hero-death", 6);
+      }
+    });
+    this.deathLabel.setVisible(true);
+    this.cameras.main.flash(220, 245, 72, 114);
+  }
+
   private restartPlayer() {
-    this.player.setPosition(100, 560);
+    if (this.isDead) {
+      this.player.enableBody(true, 100, 430, true, true);
+      this.player.play("hero-idle");
+      this.deathLabel.setVisible(false);
+      this.isDead = false;
+    } else {
+      this.player.setPosition(100, 560);
+    }
     this.player.setVelocity(0, 0);
     this.player.setAcceleration(0, 0);
     this.jumpCount = 0;
