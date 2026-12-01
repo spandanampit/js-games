@@ -422,9 +422,11 @@ export default class GameScene extends Phaser.Scene {
     // The scene update is already gated by isDead, so physics can be stopped
     // without disabling the sprite itself.
     this.player.body?.stop();
-    this.player.body?.setEnable(false);
+    if (this.player.body) {
+      this.player.body.enable = false;
+    }
     this.player.play("hero-death");
-    this.player.once(Phaser.Animations.Events.ANIMATION_COMPLETE, (animation) => {
+    this.player.once(Phaser.Animations.Events.ANIMATION_COMPLETE, (animation: Phaser.Animations.Animation) => {
       if (animation.key === "hero-death") {
         this.player.setTexture("hero-death", 6);
       }
