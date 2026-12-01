@@ -3,56 +3,70 @@
 
 import dynamic from "next/dynamic";
 
-const FightingGame = dynamic(
-  () => import("@/components/FightingGame"),
+const GameCanvas = dynamic(
+  () => import("@/components/GameCanvas"),
   {
     ssr: false,
-    loading: () => <p className="loading">Entering the arena...</p>
-  }
+    loading: () => (
+      <div className="game-loading-page">
+        Loading Cyber Ninja...
+      </div>
+    ),
+  },
 );
 
 export default function Home() {
   return (
-    <main className="page">
+    <main className="app">
       <header className="site-header">
-        <div className="brand">⚡ ANIME<span>FIGHTER</span></div>
-        <div className="version">BROWSER PROTOTYPE · V1.0</div>
+        <a className="brand" href="/" aria-label="Cyber Ninja home">
+          <span className="brand-mark">忍</span>
+          <span>CYBER<span className="brand-accent">NINJA</span></span>
+        </a>
+
+        <div className="header-tag">NEON DISTRICT / 2089</div>
       </header>
 
       <section className="intro">
-        <p className="eyebrow">THE DOJO IS CALLING</p>
-        <h1>FIGHT YOUR <span>DESTINY.</span></h1>
-        <p className="subtitle">
-          One warrior. One rival. No mercy.
+        <p className="eyebrow">MISSION 001 · ROOFTOP RUN</p>
+        <h1>MOVE FAST. <span>STAY SHADOW.</span></h1>
+        <p className="intro-copy">
+          The city never sleeps. Neither does the hunt.
+          Get across the rooftops and reach the extraction beacon.
         </p>
       </section>
 
-      <section className="arena">
-        <div className="arena-top">
-          <span>RANKED ARENA / 001</span>
-          <span className="live"><i /> MATCH READY</span>
+      <GameCanvas />
+
+      <section className="instructions">
+        <div>
+          <span className="instruction-icon">01</span>
+          <div>
+            <h2>RUN</h2>
+            <p>Use A / D or the arrow keys.</p>
+          </div>
         </div>
 
-        <FightingGame />
+        <div>
+          <span className="instruction-icon">02</span>
+          <div>
+            <h2>JUMP</h2>
+            <p>Press Space, W or ↑. Double-jump across gaps.</p>
+          </div>
+        </div>
 
-        <div className="arena-bottom">
-          <span>PLAYER 1: KAI</span>
-          <span>CPU: AKUMA</span>
+        <div>
+          <span className="instruction-icon">03</span>
+          <div>
+            <h2>SURVIVE</h2>
+            <p>Avoid falling. Press R to restart your run.</p>
+          </div>
         </div>
       </section>
 
-      <section className="controls">
-        <h2>MASTER YOUR MOVES</h2>
-        <div className="control-grid">
-          <div><kbd>A</kbd><kbd>D</kbd><span>MOVE</span></div>
-          <div><kbd>W</kbd><span>JUMP</span></div>
-          <div><kbd>J</kbd><span>PUNCH</span></div>
-          <div><kbd>K</kbd><span>KICK</span></div>
-          <div><kbd>R</kbd><span>RESTART</span></div>
-        </div>
-      </section>
-
-      <footer>BUILT FOR THE NEXT GENERATION OF FIGHTERS.</footer>
+      <footer className="site-footer">
+        CYBER NINJA <span>·</span> BUILT WITH NEXT.JS + PHASER
+      </footer>
     </main>
   );
 }
