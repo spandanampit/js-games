@@ -38,12 +38,16 @@ export default class GameScene extends Phaser.Scene {
   private levelLabel!: Phaser.GameObjects.Text;
   private deathLabel!: Phaser.GameObjects.Text;
   private isDead = false;
+  private nextFireSpawn = 0;
+  private horizontalSpeedMultiplier = 1;
+  private nextSpeedIncrease = 15_000;
 
   constructor() {
     super("GameScene");
   }
 
   preload() {
+    this.load.spritesheet("fire", "/assets/others/fire.png", { frameWidth: 123, frameHeight: 208 });
     this.load.spritesheet("hero-idle", "/assets/characters/skeleton-idle.png", { frameWidth: 64, frameHeight: 64 });
     this.load.spritesheet("hero-walk", "/assets/characters/skeleton-walk.png", { frameWidth: 64, frameHeight: 64 });
     this.load.spritesheet("hero-attack1", "/assets/characters/skeleton-attack1.png", { frameWidth: 64, frameHeight: 96 });
@@ -68,6 +72,7 @@ export default class GameScene extends Phaser.Scene {
   }
 
   private createAnimations() {
+    this.anims.create({ key: "falling-fire", frames: this.anims.generateFrameNumbers("fire", { start: 0, end: 11 }), frameRate: 12, repeat: -1 });
     this.anims.create({ key: "hero-idle", frames: this.anims.generateFrameNumbers("hero-idle", { start: 0, end: 2 }), frameRate: 5, repeat: -1 });
     this.anims.create({ key: "hero-walk", frames: this.anims.generateFrameNumbers("hero-walk", { start: 0, end: 7 }), frameRate: 10, repeat: -1 });
     this.anims.create({ key: "hero-attack", frames: this.anims.generateFrameNumbers("hero-attack1", { start: 0, end: 7 }), frameRate: 12, repeat: 0 });
@@ -126,6 +131,8 @@ export default class GameScene extends Phaser.Scene {
       y: number,
       width: number,
       height = 24,
+      movesVertically = false,
+      movesHorizontally = false,
     ) => {
       const platform = this.add.rectangle(
         x,
@@ -135,7 +142,7 @@ export default class GameScene extends Phaser.Scene {
         0x17253e,
       );
 
-      this.add.rectangle(
+      const edge = this.add.rectangle(
         x,
         y - height / 2,
         width,
@@ -144,6 +151,21 @@ export default class GameScene extends Phaser.Scene {
       ).setDepth(1);
 
       this.platforms.add(platform);
+      if (movesVertically || movesHorizontally) {
+        const movingBody = platform.body as Phaser.Physics.Arcade.StaticBody;
+
+        this.tweens.add({
+          targets: [platform, edge],
+          x: movesHorizontally ? x + Phaser.Math.Between(80, 150) : x,
+          y: movesVertically ? y - Phaser.Math.Between(90, 140) : y,
+          duration: Phaser.Math.Between(1300, 2100),
+          yoyo: true,
+          repeat: -1,
+          delay: Phaser.Math.Between(0, 1200),
+          ease: "Sine.InOut",
+          onUpdate: () => movingBody.updateFromGameObject(),
+        });
+      }
       return platform;
     };
 
@@ -151,7 +173,7 @@ export default class GameScene extends Phaser.Scene {
     this.addLevelSegment(0, addPlatform);
   }
 
-  private addLevelSegment(start: number, addPlatform: (x: number, y: number, width: number, height?: number) => Phaser.GameObjects.Rectangle) {
+  private addLevelSegment(start: number, addPlatform: (x: number, y: number, width: number, height?: number, movesVertically?: boolean, movesHorizontally?: boolean) => Phaser.GameObjects.Rectangle) {
     // Difficulty rises through narrower safe ground, wider gaps, and more demanding rooftops.
     const difficulty = Math.min(this.level - 1, 12);
     const gap = 90 + difficulty * 8;
@@ -173,7 +195,7 @@ export default class GameScene extends Phaser.Scene {
       const roofX = start + 620 + i * spacing;
       const width = Math.max(95, 170 - difficulty * 5 + (i % 2) * 18);
       const height = 400 - ((i * 67 + difficulty * 23) % 105);
-      addPlatform(roofX, height, width, 22);
+      addPlatform(roofX, height, width, 22, i % 2 === 1, i % 3 === 0);
     }
 
     const goal = this.physics.add.sprite(end - 90, 555, "hero-idle").setVisible(false);
@@ -192,10 +214,24 @@ export default class GameScene extends Phaser.Scene {
     this.goalMarker.destroy();
     this.level++;
     const start = this.nextSegment;
-    this.addLevelSegment(start, (x, y, width, height = 24) => {
+    this.addLevelSegment(start, (x, y, width, height = 24, movesVertically = false, movesHorizontally = false) => {
       const platform = this.add.rectangle(x, y, width, height, 0x17253e);
-      this.add.rectangle(x, y - height / 2, width, 4, 0x06f5e9).setDepth(1);
+      const edge = this.add.rectangle(x, y - height / 2, width, 4, 0x06f5e9).setDepth(1);
       this.platforms.add(platform);
+      if (movesVertically || movesHorizontally) {
+        const movingBody = platform.body as Phaser.Physics.Arcade.StaticBody;
+        this.tweens.add({
+          targets: [platform, edge],
+          x: movesHorizontally ? x + Phaser.Math.Between(80, 150) : x,
+          y: movesVertically ? y - Phaser.Math.Between(90, 140) : y,
+          duration: Phaser.Math.Between(1300, 2100),
+          yoyo: true,
+          repeat: -1,
+          delay: Phaser.Math.Between(0, 1200),
+          ease: "Sine.InOut",
+          onUpdate: () => movingBody.updateFromGameObject(),
+        });
+      }
       return platform;
     });
     this.physics.world.setBounds(0, 0, start + this.segmentWidth, 700);
@@ -332,6 +368,13 @@ export default class GameScene extends Phaser.Scene {
   update() {
     if (!this.player?.active || this.isDead) return;
 
+    this.spawnFallingFire();
+    if (this.time.now >= this.nextSpeedIncrease) {
+      this.horizontalSpeedMultiplier = Math.min(2.5, this.horizontalSpeedMultiplier * 1.2);
+      this.nextSpeedIncrease += 15_000;
+      this.player.setMaxVelocity(300 * this.horizontalSpeedMultiplier, 850);
+    }
+
     const body = this.player.body as Phaser.Physics.Arcade.Body;
     const onGround = body.blocked.down || body.touching.down;
     const fallLimit = Math.max(200, this.scale.height + 100);
@@ -361,10 +404,10 @@ export default class GameScene extends Phaser.Scene {
       this.touch.right;
 
     if (left && !right) {
-      this.player.setAccelerationX(-1200);
+      this.player.setAccelerationX(-1200 * this.horizontalSpeedMultiplier);
       this.facing = "left";
     } else if (right && !left) {
-      this.player.setAccelerationX(1200);
+      this.player.setAccelerationX(1200 * this.horizontalSpeedMultiplier);
       this.facing = "right";
     } else {
       this.player.setAccelerationX(0);
@@ -412,6 +455,47 @@ export default class GameScene extends Phaser.Scene {
     }
   }
 
+  private spawnFallingFire() {
+    if (this.time.now < this.nextFireSpawn) return;
+
+    const camera = this.cameras.main;
+    const x = Phaser.Math.Between(Math.floor(camera.worldView.left), Math.ceil(camera.worldView.right));
+    const fire = this.add.sprite(x, camera.worldView.top - 24, "fire")
+      .setScale(Phaser.Math.FloatBetween(0.18, 0.24))
+      .setDepth(3)
+      .play("falling-fire");
+    this.physics.add.existing(fire);
+    const fireBody = fire.body as Phaser.Physics.Arcade.Body;
+    fireBody.setAllowGravity(false);
+    fireBody.setImmovable(true);
+    fireBody.setSize(34, 48);
+
+    let fireTween: Phaser.Tweens.Tween | undefined;
+    this.physics.add.overlap(this.player, fire, () => {
+      if (!this.isDead) this.killPlayer();
+      fireTween?.stop();
+      fire.destroy();
+    });
+
+    const fallDistance = camera.height + 100;
+    const duration = Phaser.Math.Between(2600, 4200);
+
+    fireTween = this.tweens.add({
+      targets: fire,
+      y: fire.y + fallDistance,
+      x: x + Phaser.Math.Between(-70, 70),
+      angle: Phaser.Math.Between(-12, 12),
+      duration,
+      ease: "Linear",
+      onUpdate: () => {
+        if (fire.active) fireBody.updateFromGameObject();
+      },
+      onComplete: () => fire.destroy(),
+    });
+
+    this.nextFireSpawn = this.time.now + Phaser.Math.Between(350, 850);
+  }
+
   private killPlayer() {
     if (this.isDead) return;
     console.log('dead called')
@@ -436,6 +520,9 @@ export default class GameScene extends Phaser.Scene {
   }
 
   private restartPlayer() {
+    this.horizontalSpeedMultiplier = 1;
+    this.nextSpeedIncrease = this.time.now + 10_000;
+    this.player.setMaxVelocity(300, 850);
     if (this.isDead) {
       this.player.enableBody(true, 100, 430, true, true);
       this.player.play("hero-idle");
